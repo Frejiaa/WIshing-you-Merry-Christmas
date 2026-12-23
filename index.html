@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <!-- Security: only the exact script and styles in this file may run, and the page cannot contact any other site.
      If you edit the script or styles, the sha256 codes must be updated too, or the browser will block them. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-b80tZOm5UlVNp6wBeSna+GjgqV8p7xQlprIEbYMZ3uQ='; style-src 'sha256-n20OBZfVqoQvSjv3zXHeU8VmSAIp6G+KfKRWe2tTwmk='; font-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0UUNjGEUSlDLJZzl60b49lls/MsocBxvDfTmwNTTkzU='; style-src 'sha256-vNzIwybvUquc4B/e+fqt1qDK4uvdDM8Wxm665zMNy5o='; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Merry Christmas</title>
@@ -23,7 +23,7 @@
   * { box-sizing:border-box; margin:0; }
   html, body { height:100%; overflow:hidden; background:var(--night); color:var(--cream);
     font-family:Marcellus, Georgia, serif; }
-  body { touch-action:pinch-zoom; -webkit-tap-highlight-color:transparent; -webkit-text-size-adjust:100%; -webkit-user-select:none; user-select:none; overscroll-behavior:none; }
+  body { touch-action:pinch-zoom; -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; -webkit-text-size-adjust:100%; -webkit-user-select:none; user-select:none; overscroll-behavior:none; }
   canvas { position:fixed; inset:0; width:100%; height:100%; }
   #back, #scene { z-index:0; }
   #snow { z-index:2; pointer-events:none; }
@@ -107,7 +107,7 @@
 <dialog id="maker" aria-labelledby="makerTitle">
   <form id="form">
     <h2 id="makerTitle" data-t="5">Who is it for?</h2>
-    <label><span data-t="6">Their name</span> <input id="toInput" maxlength="40" required autocomplete="off" placeholder="Anna"></label>
+    <label><span data-t="6">Their name</span> <input id="toInput" maxlength="40" autocomplete="off" placeholder="Anna"></label>
     <label><span data-t="7">Your name (optional)</span> <input id="fromInput" maxlength="40" autocomplete="off"></label>
     <div class="actions">
       <button type="submit" id="share" data-t="8">Share</button>
@@ -187,6 +187,8 @@ function applyLang() {
   document.documentElement.lang = lang;
   document.documentElement.classList.toggle('plain', /^(el|ar|he|hi|bn|th|zh|ja|ko)/.test(lang));
   document.querySelectorAll('[data-t]').forEach(el => { el.textContent = say(+el.dataset.t); el.dir = rtl ? 'rtl' : 'ltr'; });
+  /* Both names are optional: reuse the word in brackets from the second label */
+  document.querySelector('[data-t="6"]').textContent = say(6) + ' ' + (say(7).match(/[(（].*[)）]/) || [''])[0];
   $('maker').dir = $('from').dir = rtl ? 'rtl' : 'ltr';
   $('from').textContent = say(3).replace('{n}', () => from);
   document.title = say(1) + (to ? ' - ' + to : '');
@@ -201,27 +203,24 @@ $('open').onclick = () => { status.textContent = ''; maker.showModal(); };
 $('close').onclick = () => maker.close();
 maker.addEventListener('click', e => { if (e.target === maker) maker.close(); });
 function makeLink() {
-  const q = new URLSearchParams({ to: clean($('toInput').value) });
+  const q = new URLSearchParams(), t = clean($('toInput').value);
+  if (t) q.set('to', t);
   const f = clean($('fromInput').value);
   if (f) q.set('from', f);
   if (picked) q.set('lang', picked);
-  return location.href.split(/[?#]/)[0] + '?' + q;
+  const base = location.href.split(/[?#]/)[0];
+  return q.toString() ? base + '?' + q : base;              // no names: the plain link
 }
 async function copyLink() {
   const link = makeLink();
   try { await navigator.clipboard.writeText(link); status.textContent = say(11); }
   catch { status.textContent = say(12) + ' ' + link; }
 }
-const ready = () => {
-  $('toInput').value = clean($('toInput').value);
-  return $('form').reportValidity();
-};
-$('copy').onclick = () => { if (ready()) copyLink(); };
+$('copy').onclick = copyLink;
 $('form').onsubmit = async e => {
   e.preventDefault();
-  if (!ready()) return;
   if (!navigator.share) return copyLink();
-  try { await navigator.share({ title: say(1) + ', ' + clean($('toInput').value), url: makeLink() }); }
+  try { await navigator.share({ title: [say(1), clean($('toInput').value)].filter(Boolean).join(', '), url: makeLink() }); }
   catch (err) { if (err.name !== 'AbortError') copyLink(); }
 };
 
@@ -392,15 +391,16 @@ function touchScene(e, tap) {
   if (maker.open || (e.target.closest && e.target.closest('button, select, dialog'))) return;
   const x = e.clientX, y = e.clientY, pad = e.pointerType === 'touch' ? 8 : 2;
   let hit = false;
-  for (const b of gifts) {
+  const covered = inSnow(x, y) || ballAt(x, y, 0);
+  if (!covered && !(press && press.held)) for (const b of gifts) {
     if (x < b.x - pad || x > b.x + b.w + pad || y < b.y - b.w * .2 - pad || y > b.y + b.h + pad) continue;
     hit = true;
     if (b.shake < .35) b.shake = 1;
   }
   const c = cabin;
-  if (tap && !hit && Math.abs(x - c.x) < c.s * .6 && y > c.y - c.s && y < c.y + c.s * .05) lightOn = !lightOn;
+  if (tap && !hit && !covered && Math.abs(x - c.x) < c.s * .6 && y > c.y - c.s && y < c.y + c.s * .05) lightOn = !lightOn;
   if (e.pointerType === 'mouse') document.documentElement.style.cursor =
-    hit || (Math.abs(x - c.x) < c.s * .6 && y > c.y - c.s && y < c.y + c.s * .05) ? 'pointer' : '';
+    press && press.held ? 'grabbing' : covered ? 'grab' : hit || (Math.abs(x - c.x) < c.s * .6 && y > c.y - c.s && y < c.y + c.s * .05) ? 'pointer' : '';
 }
 
 function buildScene() {
@@ -541,17 +541,17 @@ function drawScene(t, dt) {
 }
 
 /* ---------- Snow: falls, piles up while you are away, brushes off ---------- */
-const COL = 4, BASE = 20;
-let pile, flakes = [], puffs = [], ledge = null, idleFor = 0;
+const COL = 4;
+let rough, pile, flakes = [], puffs = [], ledge = null, idleFor = 0;
 const newFlake = y => ({ x: rand(-20, W + 20), y, z: Math.pow(Math.random(), 1.8), p: rand(0, TAU) });
 const surface = x => H - pile[clamp(Math.floor(x / COL), 0, pile.length - 1)];
 const away = () => clamp((idleFor - 3) / 12, 0, 1);          // 0 = active, 1 = AFK
-const riseRate = () => .25 + away() * 2.2;                    // pile growth, px per second
+const riseRate = () => .6 + away() * 2.2;                    // pile growth, px per second
 const maxPile = () => H * .5;
 
 function measureLedge() {
   const r = $('open').getBoundingClientRect(), n = Math.max(4, Math.round(r.width / COL));
-  if (!ledge || ledge.h.length !== n) ledge = { h: new Float32Array(n) };
+  if (!ledge || ledge.h.length !== n) ledge = { h: new Float32Array(n), rough: roughFloor(n) };
   ledge.x = r.left; ledge.y = r.top + 1; ledge.w = r.width;
 }
 function bump(arr, i, r, amount, cap) {
@@ -560,43 +560,247 @@ function bump(arr, i, r, amount, cap) {
     if (j >= 0 && j < arr.length) arr[j] += amount * (1 - Math.abs(k) / (r + 1)) * clamp(1 - arr[j] / cap, 0, 1);
   }
 }
-function settle(arr, slope) {
-  for (let i = 1; i < arr.length; i++) {
-    const d = arr[i] - arr[i - 1];
-    if (Math.abs(d) > slope) { const m = (Math.abs(d) - slope) * .25 * Math.sign(d); arr[i] -= m; arr[i - 1] += m; }
+/* Loose snow: steep sides slump and sharp corners round off, unevenly, like damp snow */
+let sweep = false;
+function settle(arr, rough, slope) {
+  sweep = !sweep;
+  const n = arr.length;
+  for (let k = 1; k < n; k++) {
+    const i = sweep ? k : n - k, d = arr[i] - arr[i - 1], lim = slope * (.3 + rough[i] * .16);
+    if (Math.abs(d) > lim) { const m = (Math.abs(d) - lim) * .16 * Math.sign(d); arr[i] -= m; arr[i - 1] += m; }
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const q = arr[i] - (arr[i - 1] + arr[i + 1]) / 2;
+    if (Math.abs(q) > .5) { const m = (q - .5 * Math.sign(q)) * .22; arr[i] -= m; arr[i - 1] += m / 2; arr[i + 1] += m / 2; }
   }
 }
-function puff(x, y, vx, n) {
-  for (let i = 0; i < n && puffs.length < 260; i++)
-    puffs.push({ x: x + rand(-18, 18), y: y + rand(-10, 10), vx: vx * rand(.1, .5) + rand(-50, 50), vy: rand(-170, -30), r: rand(1, 3.4), life: 1 });
+const roughFloor = n => {                                     // uneven layer that always stays behind
+  const a = rand(0, 9), b = rand(0, 9);
+  return Float32Array.from({ length: n }, (_, i) => clamp(5 + Math.sin(i * .23 + a) * 2.6 + Math.sin(i * .55 + b) * 1.9 + rand(-1, 1), 1.5, 10));
+};
+/* Put an area of snow (square px) down around column i */
+function addSnow(arr, i, area, r, cap) {
+  r = Math.max(1, Math.round(r)); i = Math.round(i);
+  let sum = 0; const w = [];
+  for (let k = -r; k <= r; k++) {
+    const v = i + k >= 0 && i + k < arr.length ? (.5 + .5 * Math.cos(Math.PI * k / (r + 1))) * rand(.7, 1.3) : 0;
+    w.push(v); sum += v;
+  }
+  if (sum) for (let k = -r; k <= r; k++) if (w[k + r]) arr[i + k] = Math.max(arr[i + k], Math.min(cap, arr[i + k] + area / COL * w[k + r] / sum));
 }
-let last = null;
-function brush(x, y, touch) {
+/* Clumps fly, land, and become part of the snow again */
+function clump(x, y, vx, vy, area) {
+  if (puffs.length > 240) { addSnow(pile, x / COL, area, 4, maxPile()); return; }
+  puffs.push({ x, y, vx, vy, area, r: clamp(Math.sqrt(area / Math.PI), 1, 6), a: rand(0, TAU), s: rand(-9, 9) });
+}
+
+/* Pushing through snow: it moves out of the way and heaps up in front and to the sides */
+function plough(S, px, py, dx, dy, R) {
+  const { h, rough, cap } = S, c = (px - S.x) / COL, n = R / COL;
+  let gone = 0;
+  for (let i = Math.max(0, Math.ceil(c - n)); i <= Math.min(h.length - 1, c + n); i++) {
+    const u = (i - c) / n, floor = Math.max(rough[i] * S.keep, S.y - py - R * (1 - u * u) + rough[i]);
+    if (h[i] > floor) { const take = (h[i] - floor) * .6; h[i] -= take; gone += take; }
+  }
+  if (gone < .6) return;
+  const area = gone * COL, dir = dx / (Math.abs(dx) + Math.abs(dy) * .8 + 2);
+  const loose = gone > 5 ? .2 : 0;
+  for (const side of [-1, 1]) {
+    const part = area * (1 - loose) * (1 + side * dir) / 2, at = c + side * n * rand(.95, 1.55);
+    if (part < .5) continue;
+    if (S.open && (at < 0 || at > h.length)) clump(S.x + at * COL, S.y - 4, side * rand(20, 90), rand(-60, 0), part);
+    else addSnow(h, clamp(at, 1, h.length - 2), part, n * rand(.45, .8), cap);
+  }
+  const m = loose ? Math.min(4, 1 + Math.floor(gone / 25)) : 0;
+  for (let k = 0; k < m; k++)
+    clump(px + rand(-R, R) * .6, py - rand(0, R * .5), clamp(dx * 9, -260, 260) * rand(.3, 1) + rand(-60, 60), rand(-230, -70), area * loose / m);
+}
+
+/* ---------- Snowballs: hold to make one, drag to roll it bigger, let go to drop or throw, tap to break ---------- */
+let balls = [], press = null;
+const lasts = new Map();
+const PACK = .8, G = 1400;
+const biggest = () => clamp(Math.min(W, H) * .13, 34, 84);
+const inSnow = (x, y) => y > surface(x) - 10;
+const ballAt = (x, y, pad) => balls.slice().reverse().find(b => Math.hypot(x - b.x, y - b.y) < b.r + pad);
+function newBall(x) {
+  if (balls.length > 6) smash(balls[0]);
+  const r = 9, b = { x, y: 0, r, area: Math.PI * r * r, vx: 0, vy: 0, rot: rand(0, TAU), held: true, ground: true,
+    edge: [], marks: Array.from({ length: 9 }, () => [rand(0, TAU), rand(.2, .8), rand(.1, .3)]) };
+  const p = rand(0, TAU), q = rand(0, TAU);
+  for (let i = 0; i < 24; i++) b.edge.push(1 + Math.sin(i / 12 * TAU + p) * .028 + Math.sin(i / 8 * TAU + q) * .022 + rand(-.012, .012));
+  b.y = rest(b).y + 4;
+  balls.push(b);
+  return b;
+}
+function rest(b) {                                            // where the ball would sit at its current x
+  let y = H, on = null;
+  const n = b.r * .8;
+  for (let i = Math.max(0, Math.ceil((b.x - n) / COL)); i <= Math.min(pile.length - 1, (b.x + n) / COL); i++) {
+    const dx = i * COL - b.x;
+    y = Math.min(y, H - pile[i] - Math.sqrt(b.r * b.r - dx * dx) + b.r * .16);
+  }
+  for (const o of balls) {
+    const dx = b.x - o.x, R = (b.r + o.r) * .92;
+    if (o === b || Math.abs(dx) >= R || b.y > o.y - R * .5) continue;
+    const top = o.y - Math.sqrt(R * R - dx * dx);
+    if (top < y) { y = top; on = o; }
+  }
+  return { y, on };
+}
+function gather(b, moved) {
+  if (b.r >= biggest()) return;
+  const n = b.r * .85, k = Math.min(.5, moved / (b.r * 1.1));
+  let got = 0;
+  for (let i = Math.max(0, Math.ceil((b.x - n) / COL)); i <= Math.min(pile.length - 1, (b.x + n) / COL); i++) {
+    const u = (i * COL - b.x) / n, take = Math.max(0, pile[i] - rough[i]) * k * (1 - u * u);
+    pile[i] -= take; got += take;
+  }
+  b.area += got * COL * PACK; b.r = Math.sqrt(b.area / Math.PI);
+}
+function smash(b) {
+  balls = balls.filter(o => o !== b);
+  if (press && press.ball === b) press = null;
+  const area = b.area / PACK, low = b.y > H - pile[clamp(Math.round(b.x / COL), 0, pile.length - 1)] - b.r * 2;
+  const heap = low ? .6 : 0, n = Math.round(clamp(b.r * .8, 8, 44));
+  if (heap) for (let k = 0; k < 5; k++) addSnow(pile, (b.x + rand(-.9, .9) * b.r) / COL, area * heap / 5, b.r * rand(.5, 1.1) / COL, maxPile());
+  for (let k = 0; k < n; k++) {
+    const a = rand(0, TAU), d = Math.sqrt(Math.random()) * b.r, v = rand(60, 330);
+    clump(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, Math.cos(a) * v + b.vx * .4, Math.sin(a) * v * .7 - rand(60, 220), area * (1 - heap) / n);
+  }
+}
+function moveBalls(dt) {
+  if (press && !press.held) {
+    const age = performance.now() - press.t;
+    if (press.ball && age > 200) grab(press.ball);
+    else if (press.snow && age > (press.touch ? 170 : 90)) grab(newBall(press.x));
+  }
+  for (const b of balls.slice()) {
+    const x0 = b.x;
+    if (b.held) {
+      b.vx += (clamp((press.x - b.x) * 13, -1500, 1500) - b.vx) * Math.min(1, dt * 20);
+      b.x = clamp(b.x + b.vx * dt, b.r * .6, W - b.r * .6);
+      const at = rest(b), up = press.y < at.y - b.r, want = up ? press.y + b.r : at.y;
+      b.vy = clamp((want - b.y) * 14, -1500, 1500);
+      b.y = Math.min(b.y + b.vy * dt, at.y); b.ground = !at.on && b.y > at.y - 3;
+      if (b.ground) gather(b, Math.abs(b.x - x0) + (b.r < 18 ? 45 * dt : 0));
+    } else {
+      b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < b.r * .6 || b.x > W - b.r * .6) { b.x = clamp(b.x, b.r * .6, W - b.r * .6); b.vx *= -.35; }
+      const at = rest(b); b.ground = false;
+      if (b.y >= at.y) {
+        if (b.vy > 950) { smash(b); continue; }
+        b.y += (at.y - b.y) * (b.vy > 120 ? 1 : Math.min(1, dt * 25));
+        if (b.vy > 260) for (let k = 0; k < 6; k++) clump(b.x + rand(-1, 1) * b.r, b.y + b.r * .8, rand(-110, 110), rand(-150, -40), 4);
+        b.vy = b.vy > 260 ? -b.vy * .12 : 0;
+        if (at.on) {
+          const dx = b.x - at.on.x, R = b.r + at.on.r;
+          if (Math.abs(dx) > R * .42) b.vx += Math.sign(dx) * 620 * dt; else b.vx *= Math.exp(-9 * dt);
+        } else {
+          b.ground = true;
+          const s = Math.max(2, Math.round(b.r * .6 / COL)), i = Math.round(b.x / COL), last = pile.length - 1;
+          const slope = (pile[clamp(i - s, 0, last)] - pile[clamp(i + s, 0, last)]) / (2 * s * COL);
+          if (Math.abs(b.vx) > 9 || Math.abs(slope) > .45) b.vx += slope * 420 * dt; else b.vx = 0;
+          b.vx *= Math.exp(-1.9 * dt);
+          gather(b, Math.abs(b.x - x0));
+        }
+      }
+    }
+    b.rot += (b.x - x0) / b.r * (b.ground ? 1 : .35);
+    if (Math.abs(b.vx) > 70) for (const g of gifts)
+      if (g.shake < .1 && b.x + b.r > g.x && b.x - b.r < g.x + g.w && b.y + b.r > g.y) g.shake = 1;
+  }
+  for (const a of balls) for (const b of balls) {             // side by side: push apart
+    if (a === b || a.x > b.x) continue;
+    const dx = b.x - a.x, R = (a.r + b.r) * .92, d = Math.hypot(dx, b.y - a.y);
+    if (d >= R || Math.abs(b.y - a.y) > R * .5) continue;
+    const gap = Math.min(6, R - d), wa = a.held ? 0 : b.held ? 1 : b.area / (a.area + b.area);
+    a.x -= gap * wa; b.x += gap * (1 - wa);
+    const v = (a.vx + b.vx) / 2;
+    if (a.vx > b.vx) { if (!a.held) a.vx = v; if (!b.held) b.vx = v; }
+  }
+}
+function drawBall(c, b) {
+  const n = b.edge.length, pt = i => { const a = b.rot + i / n * TAU, r = b.r * b.edge[(i + n) % n]; return [b.x + Math.cos(a) * r, b.y + Math.sin(a) * r]; };
+  c.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const [x1, y1] = pt(i), [x2, y2] = pt(i + 1), mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    if (i) c.quadraticCurveTo(x1, y1, mx, my); else c.moveTo(mx, my);
+  }
+  const g = c.createRadialGradient(b.x - b.r * .35, b.y - b.r * .45, b.r * .1, b.x, b.y, b.r * 1.1);
+  g.addColorStop(0, '#fff'); g.addColorStop(.55, '#e9f1fd'); g.addColorStop(1, '#9fb7de');
+  c.fillStyle = g; c.fill();
+  c.fillStyle = 'rgba(112,142,196,.09)';                       // dimples turn with the ball
+  for (const [a, d, s] of b.marks) {
+    c.beginPath(); c.ellipse(b.x + Math.cos(a + b.rot) * d * b.r, b.y + Math.sin(a + b.rot) * d * b.r, s * b.r, s * b.r * .6, a + b.rot, 0, TAU); c.fill();
+  }
+}
+
+/* ---------- Pointer: move to push snow, hold to make a ball ---------- */
+function grab(b) { press.ball = b; press.held = true; press.snow = false; b.held = true; }
+function letGo() {
+  if (press && press.held) {
+    const b = press.ball; b.held = false;
+    b.vx = clamp(b.vx, -900, 900); b.vy = b.ground ? 0 : clamp(b.vy, -900, 500);
+  }
+  press = null;
+}
+function brush(x, y, id, touch) {
   idleFor = 0;
-  if (maker.open) { last = null; return; }
-  const R = touch ? 46 : 38, a = last || { x, y }, dist = Math.hypot(x - a.x, y - a.y), steps = Math.max(1, Math.ceil(dist / 12));
-  const vx = clamp((x - a.x) * 14, -420, 420);
+  const a = lasts.get(id) || { x, y }, dx = x - a.x, dy = y - a.y;
+  lasts.set(id, { x, y });
+  const R = touch ? 27 : 21, steps = Math.min(60, Math.max(1, Math.ceil(Math.hypot(dx, dy) / (R * .5))));
+  const ground = { h: pile, rough, x: 0, y: H, cap: maxPile(), keep: 1 };
   for (let s = 1; s <= steps; s++) {
-    const px = a.x + (x - a.x) * s / steps, py = a.y + (y - a.y) * s / steps;
-    let gone = 0;
-    for (let i = Math.max(0, Math.floor((px - R) / COL)); i <= Math.min(pile.length - 1, (px + R) / COL); i++) {
-      const dx = i * COL - px, floor = Math.max(3, H - (py + Math.sqrt(Math.max(0, R * R - dx * dx))));
-      if (pile[i] > floor) { gone += pile[i] - floor; pile[i] = floor; }
-    }
-    if (gone > 8) puff(px, Math.max(py, surface(px) - 12), vx, Math.min(8, 1 + gone / 60));
-    if (ledge && Math.abs(py - ledge.y) < R) {
-      let g = 0;
-      ledge.h.forEach((h, i) => { if (Math.abs(ledge.x + i * COL - px) < R) { g += h; ledge.h[i] = 0; } });
-      if (g > 6) puff(px, ledge.y - 4, vx, 5);
+    const px = a.x + dx * s / steps, py = a.y + dy * s / steps;
+    if (py + R > surface(px) - 4) plough(ground, px, py, dx / steps, dy / steps, R);
+    if (ledge && Math.abs(py - ledge.y) < R + 8 && px > ledge.x - R && px < ledge.x + ledge.w + R)
+      plough({ h: ledge.h, rough: ledge.rough, x: ledge.x, y: ledge.y, cap: 26, keep: .15, open: true }, px, Math.min(py, ledge.y - R * .7), dx / steps, dy / steps, R * .8);
+  }
+}
+const onControl = e => maker.open || (e.target.closest && e.target.closest('button, select, dialog'));
+addEventListener('pointerdown', e => {
+  idleFor = 0;
+  touchScene(e, true);
+  if (onControl(e) || press || e.button > 0) return;
+  const x = e.clientX, y = e.clientY, touch = e.pointerType === 'touch', ball = ballAt(x, y, touch ? 10 : 3);
+  if (ball || inSnow(x, y)) press = { id: e.pointerId, x, y, x0: x, y0: y, t: performance.now(), touch, ball, snow: !ball };
+  lasts.set(e.pointerId, { x, y });
+});
+addEventListener('pointermove', e => {
+  idleFor = 0;
+  const x = e.clientX, y = e.clientY, touch = e.pointerType === 'touch';
+  touchScene(e, false);
+  if (maker.open) { lasts.clear(); return; }
+  if (press && press.id === e.pointerId) {
+    if (!touch && !e.buttons) letGo();                        // released outside the window
+    else {
+      press.x = x; press.y = y;
+      const far = Math.hypot(x - press.x0, y - press.y0);
+      if (!press.held && press.ball && far > 5) grab(press.ball);
+      if (!press.held && press.snow && far > (touch ? 12 : 4)) {
+        if (touch) press = null; else grab(newBall(press.x0)); // a quick swipe pushes snow, a hold rolls it
+      }
+      if (press) { lasts.set(e.pointerId, { x, y }); return; }
     }
   }
-  last = { x, y };
+  brush(x, y, e.pointerId, touch);
+});
+function pointerEnd(e) {
+  if (press && press.id === e.pointerId) {
+    if (!press.held && e.type === 'pointerup') {
+      if (press.ball) smash(press.ball);
+      else { brush(press.x, press.y, e.pointerId, press.touch); brush(press.x, press.y + 6, e.pointerId, press.touch); }
+    }
+    letGo();
+  }
+  lasts.delete(e.pointerId);
 }
-addEventListener('pointerdown', e => { touchScene(e, true); last = null; brush(e.clientX, e.clientY, e.pointerType === 'touch'); });
-addEventListener('pointermove', e => { touchScene(e, false); brush(e.clientX, e.clientY, e.pointerType === 'touch'); });
-addEventListener('pointerup', () => last = null);
-addEventListener('pointercancel', () => last = null);
-document.documentElement.addEventListener('pointerleave', () => last = null);
+addEventListener('pointerup', pointerEnd);
+addEventListener('pointercancel', pointerEnd);
+addEventListener('blur', letGo);
+addEventListener('contextmenu', e => { if (press) e.preventDefault(); });
+document.documentElement.addEventListener('pointerleave', e => lasts.delete(e.pointerId));
 addEventListener('keydown', () => idleFor = 0);
 
 /* Snow keeps gathering while the tab is in the background */
@@ -610,10 +814,11 @@ document.addEventListener('visibilitychange', () => {
   hiddenAt = 0;
 });
 
-function drift(c, arr, x0, y0, width) {
-  c.beginPath(); c.moveTo(x0, y0);
-  for (let i = 0; i < arr.length; i++) c.lineTo(x0 + i * COL, y0 - arr[i]);
-  c.lineTo(x0 + width, y0 - arr[arr.length - 1]); c.lineTo(x0 + width, y0); c.closePath();
+function drift(c, arr, x0, y0, width, over = 0) {
+  const n = arr.length;
+  c.beginPath(); c.moveTo(x0 - over, y0 + over); c.lineTo(x0 - over, y0 - arr[0]);
+  for (let i = 0; i < n; i++) c.lineTo(x0 + i * COL, y0 - arr[i]);
+  c.lineTo(x0 + width + over, y0 - arr[n - 1]); c.lineTo(x0 + width + over, y0 + over); c.closePath();
 }
 function drawSnow(t, dt) {
   const c = sn; c.clearRect(0, 0, W, H);
@@ -635,22 +840,36 @@ function drawSnow(t, dt) {
     c.globalAlpha = .4 + f.z * .55;
     c.beginPath(); c.arc(f.x, f.y, .8 + f.z * 2.5, 0, TAU); c.fill();
   }
-  settle(pile, 2.2); settle(ledge.h, 1.6);
+  for (let k = 0; k < 2; k++) { settle(pile, rough, 3.4); settle(ledge.h, ledge.rough, 2.4); }
+  moveBalls(dt);
   ledge.h[0] *= .97; ledge.h[ledge.h.length - 1] *= .97;
 
   c.globalAlpha = 1;
-  const g = c.createLinearGradient(0, H - Math.max(...pile), 0, H);
+  for (const b of balls) drawBall(c, b);                      // behind the pile, so they sit in the snow
+  const g = c.createLinearGradient(0, H - clamp(Math.max(...pile), 40, 120), 0, H);
   g.addColorStop(0, '#ffffff'); g.addColorStop(.35, '#e6effc'); g.addColorStop(1, '#a9c1e6');
-  drift(c, pile, 0, H, W); c.fillStyle = g; c.fill();
-  drift(c, ledge.h, ledge.x, ledge.y + 2, ledge.w); c.fillStyle = '#f7fbff'; c.fill();
+  drift(c, pile, 0, H, W, 4); c.fillStyle = g; c.fill(); c.fillStyle = grain(c); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 2; c.stroke();
+  drift(c, ledge.h, ledge.x, ledge.y + 2, ledge.w); c.fillStyle = '#f7fbff'; c.fill(); c.fillStyle = grain(c); c.fill();
 
-  c.fillStyle = '#fff';
-  puffs = puffs.filter(p => (p.life -= dt * 1.3) > 0);
-  for (const p of puffs) {
-    p.vy += 420 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-    c.globalAlpha = p.life; c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fill();
-  }
-  c.globalAlpha = 1;
+  c.fillStyle = '#f6faff';
+  puffs = puffs.filter(p => {
+    p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.s * dt;
+    if (p.x < -20 || p.x > W + 20) return false;
+    if (p.vy > 0 && p.y > surface(p.x)) { addSnow(pile, p.x / COL, p.area, 2 + p.r * .5, maxPile()); return false; }
+    c.beginPath();
+    for (let k = 0; k < 7; k++) { const q = p.r * (.85 + .25 * Math.sin(k * 2.4 + p.area)); c.lineTo(p.x + Math.cos(p.a + k * TAU / 7) * q, p.y + Math.sin(p.a + k * TAU / 7) * q); }
+    c.fill();
+    return true;
+  });
+}
+let grainFill = null;
+function grain(c) {                                           // faint speckle so the snow is not flat colour
+  if (grainFill) return grainFill;
+  const t = document.createElement('canvas'); t.width = t.height = 160;
+  const q = t.getContext('2d');
+  for (let i = 0; i < 520; i++) { q.fillStyle = i % 3 ? 'rgba(120,150,205,.16)' : 'rgba(255,255,255,.7)'; const d = rand(.5, 1.7); q.fillRect(rand(0, 160), rand(0, 160), d, d); }
+  return grainFill = c.createPattern(t, 'repeat');
 }
 
 /* ---------- Setup and loop ---------- */
@@ -674,7 +893,8 @@ function resize() {
   const old = pile, sameWidth = w === W;
   W = w; H = h; wide = W / H >= 1.1; dpr = Math.min(devicePixelRatio || 1, 2);
   sizeLayers();
-  if (!sameWidth || !old) pile = Float32Array.from({ length: Math.ceil(W / COL) + 1 }, (_, i) => BASE + Math.sin(i * .05) * 5 + Math.sin(i * .021) * 7);
+  if (!sameWidth || !old) pile = Float32Array.from({ length: Math.ceil(W / COL) + 1 }, (_, i) => clamp(H * .055, 20, 46) + Math.sin(i * .05) * 4 + Math.sin(i * .021) * 6 + Math.sin(i * .13) * 1.5);
+  if (!rough || rough.length !== pile.length) { rough = roughFloor(pile.length); balls = []; press = null; }
   if (!flakes.length) flakes = Array.from({ length: 120 }, () => newFlake(rand(0, H)));
   buildScene(); measureLedge();
 }
